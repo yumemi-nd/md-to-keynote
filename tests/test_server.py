@@ -30,7 +30,7 @@ def tools():
 
 def test_every_tool_sets_all_four_hints():
     listed = tools()
-    assert len(listed) == 21
+    assert len(listed) == 25
     for name, tool in listed.items():
         a = tool.annotations
         assert a is not None, name
@@ -181,7 +181,8 @@ def test_list_layouts_names_only(osa):
 
 
 def test_list_layouts_detail(osa):
-    osa.queue(slide_rec(1, "Title") + item_rec(1, "text item", 0, 0, 10, 10, "Title", title=True)
+    osa.queue("Basic White" + FS + "3" + FS + "1024" + FS + "768",
+              slide_rec(1, "Title") + item_rec(1, "text item", 0, 0, 10, 10, "Title", title=True)
               + item_rec(2, "shape", 0, 300, 10, 10, "Subtitle", sample=True)
               + FS.join(["mtext", "true", "Title"]) + RS
               + slide_rec(2, "Bullets", title_showing=False)
@@ -193,7 +194,11 @@ def test_list_layouts_detail(osa):
     assert '"Subtitle" sample at y=300' in lines[0]
     assert "title: HIDDEN" in lines[1] and "image placeholders: 1" in lines[1]
     assert 'fixed layout text: "© Footer"' in lines[1] and "same name as #3" in lines[1]
-    assert "delete s" in osa.scripts[0]
+    assert "delete s" in osa.scripts[1]
+    assert lines[-1].startswith("Role map (used by build_slides): cover=#1")
+    # 2回目はキャッシュを使うので、テーマ名の問い合わせだけで済む
+    osa.queue("Basic White" + FS + "3" + FS + "1024" + FS + "768")
+    assert server.list_layouts().splitlines()[0] == lines[0]
 
 
 def test_list_slide_items_roles(osa):

@@ -70,6 +70,24 @@ request:
 # Next Section
 
 ---
+
+# Tables become Keynote tables
+| Plan | Price | Seats |
+|---|---|---|
+| Free | $0 | 1 |
+| Pro | $10 | 5 |
+
+<!-- Any other comment becomes speaker notes, like this one. -->
+
+---
+
+# Code blocks use a monospaced font
+```python
+def greet(name):
+    return f"Hello, {name}!"
+```
+
+---
 # Slide with an Image
 ![Image description](/Users/yourname/Pictures/example.png)
 - Supporting text
