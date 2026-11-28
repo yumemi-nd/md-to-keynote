@@ -327,11 +327,13 @@ def test_delete_item_shifts_recorded_indexes(osa):
 
 
 def test_delete_item_placeholder_and_shape(osa):
-    server._record = {"1": {"items": {"2": "Sub"}}}
-    osa.queue("TITLE", "CLEARED")
+    server._record = {"1": {"items": {"2": "Sub", "3": "x"}}}
+    osa.queue("TITLE", "OK" + FS + " title")
     assert server.delete_item(1, 1) == "Hid the title placeholder on slide 1"
-    assert server.delete_item(1, 2).startswith("Cleared the text of item 2")
-    assert server._record["1"]["items"] == {"2": ""}
+    out = server.delete_item(1, 2)
+    assert out.startswith("Deleted item 2 from slide 1") and "restored the text" in out
+    assert "delete iWork item 2" in osa.scripts[1] and "set title showing to true" in osa.scripts[1]
+    assert server._record["1"]["items"] == {"2": "x"}
 
 
 def test_delete_slide_shifts_record(osa):

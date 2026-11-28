@@ -925,29 +925,48 @@ def set_item_geometry(slide_number: int, item_index: int, x: Optional[float] = N
 
 @mcp.tool(annotations=hints(read_only=False, destructive=True, idempotent=False))
 def delete_item(slide_number: int, item_index: int) -> str:
-    """Delete an item from a slide by its index from list_slide_items (e.g. a misplaced image, or a layout sample text such as 'Subtitle' / 'サブタイトル' you don't want). For the title or body placeholder this hides it (title/body showing = off) instead of deleting it. Layout-provided slots of class 'shape' are emptied instead of deleted, because Keynote deletes the title along with them; an empty slot doesn't show on the slide. Indexes of later items shift after a real deletion."""
+    """Delete an item from a slide by its index from list_slide_items (e.g. a misplaced image, or a layout sample text such as 'Subtitle' / 'サブタイトル' you don't want). For the title or body placeholder this hides it (title/body showing = off) instead of deleting it. Other items are really deleted, including empty layout text slots (Keynote's editor shows their prompt such as 'Slide Subtitle' / 'スライドのサブタイトル'). If Keynote hides the title or body along with a deleted slot, their text is restored. Indexes of later items shift."""
     result = run_applescript(f'''
     tell application "Keynote"
         tell slide {slide_number} of front document
-            set t to iWork item {item_index}
+            -- 注意：iWork item を変数に入れてから delete すると、Keynote は別の項目（タイトル）を消してしまう。
+            -- 比較も削除も、毎回 iWork item {item_index} と直接書く
             try
-                if t is equal to default title item then
+                if iWork item {item_index} is equal to default title item then
                     set title showing to false
                     return "TITLE"
                 end if
             end try
             try
-                if t is equal to default body item then
+                if iWork item {item_index} is equal to default body item then
                     set body showing to false
                     return "BODY"
                 end if
             end try
-            if (class of t as string) is "shape" then
-                set object text of t to ""
-                return "CLEARED"
+            -- レイアウトの枠を消すと、タイトルや本文まで隠れることがあるので、消す前の状態を覚えて戻す
+            set ts to title showing
+            set bs to body showing
+            set tt to ""
+            set bt to ""
+            try
+                if ts then set tt to object text of default title item
+            end try
+            try
+                if bs then set bt to object text of default body item
+            end try
+            delete iWork item {item_index}
+            set restored to ""
+            if ts and tt is not "" and not title showing then
+                set title showing to true
+                set object text of default title item to tt
+                set restored to restored & " title"
             end if
-            delete t
-            return "OK"
+            if bs and bt is not "" and not body showing then
+                set body showing to true
+                set object text of default body item to bt
+                set restored to restored & " body"
+            end if
+            return "OK" & (character id 31) & restored
         end tell
     end tell
     ''')
@@ -956,15 +975,13 @@ def delete_item(slide_number: int, item_index: int) -> str:
     if result == "BODY":
         return f"Hid the body placeholder on slide {slide_number}"
     entry = _record.get(str(slide_number), {})
-    items = entry.get("items", {})
-    if result == "CLEARED":
-        if str(item_index) in items:
-            items[str(item_index)] = ""
-        return (f"Cleared the text of item {item_index} on slide {slide_number} instead of deleting it: "
-                f"Keynote removes the title together with layout-provided shape slots, so the empty slot is left in place (it doesn't show on the slide).")
-    shift_item_keys(items, item_index)
+    shift_item_keys(entry.get("items", {}), item_index)
     shift_item_keys(entry.get("kinds", {}), item_index)
-    return f"Deleted item {item_index} from slide {slide_number}"
+    restored = result.partition(FS)[2].split()
+    msg = f"Deleted item {item_index} from slide {slide_number}"
+    if restored:
+        msg += f" (Keynote hid the {' and '.join(restored)} along with it; turned it back on and restored the text)"
+    return msg
 
 
 @mcp.tool(annotations=hints(read_only=False, destructive=True, idempotent=False))
@@ -1391,7 +1408,7 @@ def place_blocks(slide_number: int, blocks: list[tuple[str, dict]], desc: dict, 
     right = width - left
     top, bottom = round(height * 0.08), height - round(height * 0.08)
     for it in desc["items"]:
-        if it["index"] in block_ids or not it["text"].strip():
+        if it["index"] in block_ids:
             continue
         if it["role"] in ("title",) + TEXT_ROLES and it["y"] < height * 0.4:
             top = max(top, it["y"] + it["h"] + gap)
@@ -1507,12 +1524,18 @@ def fill_slide(n: int, spec: dict, role: str, width: int, height: int, update: b
         elif old:
             to_delete.add(old["index"])
 
-    # 使わなかった見本テキストを消す（サブタイトルに使った枠は残す）
+    # 使わなかったテキスト枠（見本テキスト入り・空のもの）を消す。サブタイトルに使った枠は残す。
+    # 空の枠は書き出しには写らないが、Keynote の編集画面では説明文が見えて邪魔になる
     if not update:
         to_delete |= {it["index"] for it in desc["items"]
-                      if it["role"] == "text_slot_sample" and it["index"] != plan["subtitle_item"]}
+                      if it["role"] in ("text_slot_sample", "text_slot_empty") and it["index"] != plan["subtitle_item"]}
     for idx in sorted(to_delete, reverse=True):
         delete_item(n, idx)
+    # 中身のないタイトル/本文プレースホルダも隠す（編集画面に説明文が出るため）
+    if not update:
+        for which in ("title", "body"):
+            if desc[f"{which}_showing"] and not plan[which].strip():
+                hide_placeholder(n, which)
 
     final = describe_slide(n)
     new_blocks = [(kinds[str(it["index"])].split("+")[0], it) for it in final["items"]
@@ -1531,6 +1554,14 @@ def fill_slide(n: int, spec: dict, role: str, width: int, height: int, update: b
             entry[f] = snap[f]
     entry["notes"] = final.get("notes", "")
     return warnings
+
+
+def hide_placeholder(slide_number: int, which: str) -> None:
+    run_applescript(f'''
+    tell application "Keynote"
+        set {which} showing of slide {slide_number} of front document to false
+    end tell
+    ''')
 
 
 def new_slide(layout_index: int) -> int:
@@ -1746,7 +1777,7 @@ def item_font_sizes() -> dict:
 
 @mcp.tool(annotations=hints(read_only=True, destructive=False, idempotent=True))
 def lint_deck(max_title_chars: int = 0, max_bullets: int = 0, max_line_chars: int = 0) -> str:
-    """Check every slide of the front document WITHOUT exporting images: overlapping items, items off the slide, leftover layout sample text, unfilled image placeholders (the theme's sample photo shows), text that likely overflows its box, and text_rules limits (pass the numbers from text_rules; 0 = no limit). Ends with the short list of slides worth checking visually (cover, flagged slides, and slides with auto-placed images/tables/code) — pass it to export_slide_images(slides=[...])."""
+    """Check every slide of the front document WITHOUT exporting images: overlapping items, items off the slide, leftover layout sample text, empty text slots (invisible in exports but shown with prompt text in Keynote's editor), unfilled image placeholders (the theme's sample photo shows), text that likely overflows its box, and text_rules limits (pass the numbers from text_rules; 0 = no limit). Ends with the short list of slides worth checking visually (cover, flagged slides, and slides with auto-placed images/tables/code) — pass it to export_slide_images(slides=[...])."""
     width, height = doc_size()
     deck = describe_all_slides()
     sizes = item_font_sizes()
@@ -1763,12 +1794,16 @@ def lint_deck(max_title_chars: int = 0, max_bullets: int = 0, max_line_chars: in
             r = it["role"]
             if r == "text_slot_sample":
                 found.append(f'leftover sample text "{preview(it["text"], 20)}" (item {it["index"]}) → delete_item({n}, {it["index"]})')
+            if r in ("title", "body") and not it["text"].strip():
+                found.append(f"empty {r} placeholder — Keynote's editor shows its prompt text → delete_item({n}, {it['index']}) hides it")
+            if r == "text_slot_empty":
+                found.append(f"empty text slot (item {it['index']}) — Keynote's editor shows its prompt text → delete_item({n}, {it['index']})")
             if r == "image_placeholder":
                 found.append(f"unfilled image placeholder — the theme's sample photo shows (item {it['index']}) → delete_item({n}, {it['index']}) or fill it")
             if r == "slide_number":
                 continue
             has_text = bool(it["text"].strip()) and r in ("title", "body", "text")
-            if r in ("image", "image_placeholder", "table") or has_text:
+            if r in ("image", "image_placeholder", "table", "text_slot_empty") or has_text:
                 visible.append(it)
             bleed = r in ("image", "image_placeholder") and it["w"] >= width * 0.9 and it["h"] >= height * 0.9
             if (r in ("image", "table") or has_text) and not bleed:
