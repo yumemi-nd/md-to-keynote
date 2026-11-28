@@ -22,7 +22,7 @@ class FakeOsascript:
         self.replies.extend(replies)
         return self
 
-    def __call__(self, script):
+    def __call__(self, script, timeout=None):
         self.scripts.append(script)
         if not self.replies:
             raise AssertionError("unexpected AppleScript call:\n" + script)
@@ -31,11 +31,13 @@ class FakeOsascript:
 
 
 @pytest.fixture
-def osa(monkeypatch):
+def osa(monkeypatch, tmp_path):
     fake = FakeOsascript()
     monkeypatch.setattr(server, "run_applescript", fake)
     monkeypatch.setattr(server, "_doc_path", None)
     monkeypatch.setattr(server, "_record", {})
+    monkeypatch.setattr(server, "_layout_cache", {})
+    monkeypatch.setattr(server, "LAYOUT_CACHE_FILE", os.path.join(str(tmp_path), "layouts.json"))
     yield fake
     assert not fake.replies, f"unused AppleScript replies: {fake.replies}"
 

@@ -55,13 +55,16 @@ To update to a new version later, run
 3. Ask Claude: "Build a Keynote deck from this slides.md."
 
 Claude saves the `.key` next to `slides.md` (or wherever `output` says),
-checks a few slides visually, and tells you the file path.
+checks every slide for overlaps, leftover sample text, and overflow, looks
+at the slides that need it, and tells you the file path.
 
 ## Writing `slides.md`
 
 The top of the file holds the settings; below it, a line with only `---`
 separates slides. Each slide uses `#` for the title, `##` for the subtitle,
 `-` for bullets, and `![description](/path/to/image.png)` for images.
+Markdown tables become Keynote tables, ```` ``` ```` code blocks appear in a
+monospaced font, and any `<!-- comment -->` becomes speaker notes.
 
 Choose how the text is written with `mode`:
 
@@ -110,6 +113,10 @@ The tests replace AppleScript with a fake, so they run without Keynote:
 ```
 uv run --with "mcp>=1.10.0,<2.0.0" --with pytest pytest tests
 ```
+
+Layout information for each theme is cached in
+`~/Library/Caches/md-to-keynote/layouts.json`. Delete it (or ask Claude to run
+`list_layouts(refresh=true)`) after editing a custom theme's layouts.
 
 ## Credits & Support
 
