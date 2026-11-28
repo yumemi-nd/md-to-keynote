@@ -123,7 +123,7 @@ def fake(monkeypatch, osa):
     for name, result in [("write_placeholder", ("OK", "")), ("set_text_item", "ok"), ("set_notes", None),
                          ("fill_image_placeholder", None), ("make_image", 9), ("insert_table", 8),
                          ("write_code", 7), ("delete_item", "ok"), ("apply_geometry", None),
-                         ("update_table_cells", None)]:
+                         ("update_table_cells", None), ("hide_placeholder", None)]:
         monkeypatch.setattr(server, name, calls.hook(name, result))
     return calls
 
@@ -133,7 +133,7 @@ def test_fill_slide_create_writes_everything(monkeypatch, fake, tmp_path):
     img.write_bytes(b"x")
     before = slide([("title", 50, 40, 900, 80, ""), ("text_slot_sample", 50, 125, 900, 50, "Subtitle"),
                     ("body", 50, 200, 900, 400, ""), ("image_placeholder", 500, 200, 400, 400, "sample.jpg"),
-                    ("text_slot_sample", 50, 700, 900, 40, "Footer")])
+                    ("text_slot_sample", 50, 700, 900, 40, "Footer"), ("text_slot_empty", 50, 740, 900, 20, "")])
     after = slide([("title", 50, 40, 900, 80, "T"), ("text", 50, 125, 900, 50, "S"),
                    ("body", 50, 200, 400, 400, "a"), ("image", 500, 200, 400, 400, "a.png"),
                    ("table", 0, 0, 300, 200, "h\n1")], notes="N")
@@ -149,13 +149,21 @@ def test_fill_slide_create_writes_everything(monkeypatch, fake, tmp_path):
     assert ("set_notes", 2, "N") in fake
     assert ("fill_image_placeholder", 2, 4, str(img)) in fake
     assert "make_image" not in names  # 画像枠があるので新しく置かない
-    assert ("delete_item", 2, 5) in fake  # 使わなかった見本テキストだけ消す
-    assert ("delete_item", 2, 2) not in fake
+    # 使わなかった枠（見本入り・空）を後ろから消す。サブタイトルに使った枠は残す
+    assert [c for c in fake if c[0] == "delete_item"] == [("delete_item", 2, 6), ("delete_item", 2, 5)]
     assert "apply_geometry" in names  # 新しい表を空いた場所に置く
     entry = server._record["2"]
     assert entry["title"] == "T" and entry["notes"] == "N"
     assert entry["kinds"]["2"] == "subtitle" and entry["kinds"]["5"] == "table"
     assert warnings == []
+
+
+def test_fill_slide_hides_empty_placeholders(monkeypatch, fake):
+    d = slide([("title", 50, 40, 900, 80, ""), ("body", 50, 200, 900, 400, "")])
+    monkeypatch.setattr(server, "describe_slide", lambda n: d)
+    server.fill_slide(4, server.normalize_spec({"title": "章"}, 4), "section", 1024, 768)
+    assert ("hide_placeholder", 4, "body") in fake
+    assert ("hide_placeholder", 4, "title") not in fake
 
 
 def test_fill_slide_update_keeps_fields_and_existing_images(monkeypatch, fake, tmp_path):
@@ -170,7 +178,7 @@ def test_fill_slide_update_keeps_fields_and_existing_images(monkeypatch, fake, t
     assert ("write_placeholder", 3, "title", "new") in [c[:4] for c in fake]
     assert not any(c[0] == "write_placeholder" and c[2] == "body" for c in fake)
     assert ("update_table_cells", 3, 2, [["h", "2"]]) in fake
-    assert not any(c[0] in ("make_image", "fill_image_placeholder", "delete_item") for c in fake)
+    assert not any(c[0] in ("make_image", "fill_image_placeholder", "delete_item", "hide_placeholder") for c in fake)
 
 
 def test_lint_deck_reports_problems(osa):
@@ -192,6 +200,17 @@ def test_lint_deck_reports_problems(osa):
     assert "body has 6 lines (limit 5)" in out
     assert "may overflow" in out
     assert "Check visually: export_slide_images(slides=[1, 2])" in out
+
+
+def test_lint_reports_empty_slot_and_its_overlap(osa):
+    server._record = {"1": {"items": {}, "kinds": {"3": "code"}}}
+    osa.queue("1024x768",
+              slide_rec(1, "Title Only") + item_rec(1, "text item", 50, 40, 900, 80, "T", title=True)
+              + item_rec(2, "shape", 50, 120, 900, 50)
+              + item_rec(3, "text item", 50, 150, 900, 200, "print(1)"), "")
+    out = server.lint_deck()
+    assert "empty text slot (item 2)" in out and "delete_item(1, 2)" in out
+    assert "item 2 (text_slot_empty) overlaps item 3 (text)" in out
 
 
 def test_lint_ignores_theme_text_overlaps(osa):

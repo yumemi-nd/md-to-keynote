@@ -2,7 +2,13 @@
   "name": "md-to-keynote",
   "version": "1.1.0",
   "description": "Build Keynote (.key) decks that use the theme's real title/body placeholders instead of freeform text boxes, so slides inherit the theme's registered fonts, colors, and bullet styles automatically — no manual font-size or position tuning. Supports a Marp-like slides.md format (tables, code blocks, and speaker notes included) and builds a whole deck in one call. Requires macOS + Keynote.app + uv.",
-  "keywords": ["keynote", "slides", "presentation", "macos", "applescript"],
+  "keywords": [
+    "keynote",
+    "slides",
+    "presentation",
+    "macos",
+    "applescript"
+  ],
   "author": {
     "name": "yumemi narawa",
     "email": "yumemi@narawadesign.jp",
@@ -10,5 +16,16 @@
   },
   "homepage": "https://github.com/yumemi-nd/md-to-keynote",
   "repository": "https://github.com/yumemi-nd/md-to-keynote",
-  "license": "MIT"
+  "license": "MIT",
+  "mcpServers": {
+    "md-to-keynote-mcp": {
+      "command": "uv",
+      "args": [
+        "run",
+        "--with",
+        "mcp>=1.10.0,<2.0.0",
+        "${CLAUDE_PLUGIN_ROOT}/mcp-server/keynote_slides_server.py"
+      ]
+    }
+  }
 }

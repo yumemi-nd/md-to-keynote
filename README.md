@@ -98,8 +98,8 @@ overwriting any text.
 
 - **`md-to-keynote-mcp` doesn't connect**: check that `uv --version`
   works in Terminal. If it does but the server still fails, set the
-  server's `command` to the full path of `uv` (e.g. `~/.local/bin/uv`) in
-  your MCP settings.
+  server's `command` to the full path of `uv` (e.g. `~/.local/bin/uv`)
+  under `mcpServers` in the plugin's `.claude-plugin/plugin.json`.
 - **Claude can't control Keynote**: open System Settings → Privacy &
   Security → Automation, and allow Keynote for the app running Claude.
 - **Text looks cramped**: the plugin never shrinks fonts, so the theme's
