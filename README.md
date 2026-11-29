@@ -25,6 +25,7 @@ https://github.com/user-attachments/assets/b0567bd0-68bc-4ab2-bd90-ece39d98b4b2
   curl -LsSf https://astral.sh/uv/install.sh | sh
   ```
 
+- Optional: [**d2**](https://d2lang.com/) for diagrams (`brew install d2`).
 - **Claude Code** running on that Mac. Cloud-only environments can't reach Keynote, so they won't work.
 
 ## Installation
@@ -64,7 +65,8 @@ The top of the file holds the settings; below it, a line with only `---`
 separates slides. Each slide uses `#` for the title, `##` for the subtitle,
 `-` for bullets, and `![description](/path/to/image.png)` for images.
 Markdown tables become Keynote tables, ```` ``` ```` code blocks appear in a
-monospaced font, and any `<!-- comment -->` becomes speaker notes.
+monospaced font, ```` ```d2 ```` blocks become [D2](https://d2lang.com/)
+diagrams, and any `<!-- comment -->` becomes speaker notes.
 
 Choose how the text is written with `mode`:
 

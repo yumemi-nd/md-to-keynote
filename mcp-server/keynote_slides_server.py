@@ -13,6 +13,7 @@ macOS + Keynote.app only (drives Keynote via AppleScript/osascript).
 import json
 import math
 import os
+import re
 import subprocess
 import tempfile
 from typing import Optional
@@ -1398,6 +1399,30 @@ def set_notes(slide_number: int, text: str) -> None:
     ''')
 
 
+def image_size(slide_number: int, item_index: int) -> tuple[float, float]:
+    raw = run_applescript(f'''
+    tell application "Keynote"
+        tell iWork item {item_index} of slide {slide_number} of front document
+            return ((width as string) & "x" & (height as string))
+        end tell
+    end tell
+    ''')
+    w, _, h = raw.partition("x")
+    return float(w), float(h)
+
+
+def put_image_in_box(slide_number: int, image_path: str, box: dict) -> int:
+    """画像を新しく置き、box（画像枠の位置と大きさ）の中に縦横比を保って中央に収める。
+    SVG で画像枠の中身を差し替えると Keynote が固まるため、その代わりに使う。"""
+    idx = make_image(slide_number, image_path)
+    w, h = image_size(slide_number, idx)
+    scale = min(box["w"] / max(w, 1), box["h"] / max(h, 1))
+    nw, nh = w * scale, h * scale
+    apply_geometry(slide_number, idx, round(box["x"] + (box["w"] - nw) / 2),
+                   round(box["y"] + (box["h"] - nh) / 2), round(nw), None)
+    return idx
+
+
 def place_blocks(slide_number: int, blocks: list[tuple[str, dict]], desc: dict, width: int, height: int) -> list[str]:
     """新しく置いた画像・表・コードを、タイトルの下の空いた場所に重ならないように並べる。"""
     notes: list[str] = []
@@ -1482,13 +1507,29 @@ def fill_slide(n: int, spec: dict, role: str, width: int, height: int, update: b
     # 画像：レイアウトの画像枠があれば差し替え、なければ新しく置く
     present = {it["text"] for it in desc["items"] if it["role"] == "image"}
     placeholders = [it for it in desc["items"] if it["role"] == "image_placeholder"]
+    # update で D2 の図が書き換わったら、古い図（d2-<ハッシュ>.svg）を新しい図に差し替える。
+    # ユーザーが動かした位置と幅は引き継ぐ
+    wanted = {os.path.basename(p) for p in spec["images"]}
+    stale_d2 = [it for it in desc["items"] if update and it["role"] == "image"
+                and slides_parser.is_d2_image(it["text"] or "") and it["text"] not in wanted]
     for path in spec["images"]:
         if not os.path.exists(path):
             warnings.append(f"image not found, skipped: {path}")
             continue
         if update and os.path.basename(path) in present:
             continue
-        if placeholders:
+        if stale_d2 and slides_parser.is_d2_image(path):
+            old = stale_d2.pop(0)
+            idx = make_image(n, path)
+            apply_geometry(n, idx, old["x"], old["y"], old["w"], None)
+            kinds[str(idx)] = "image"
+            to_delete.add(old["index"])
+            continue
+        if placeholders and path.lower().endswith(".svg"):
+            ph = placeholders.pop(0)
+            kinds[str(put_image_in_box(n, path, ph))] = "image"
+            to_delete.add(ph["index"])
+        elif placeholders:
             ph = placeholders.pop(0)
             fill_image_placeholder(n, ph["index"], path)
             kinds[str(ph["index"])] = "image"

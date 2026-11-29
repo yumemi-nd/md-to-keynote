@@ -1,6 +1,6 @@
 ---
 name: md-to-keynote
-description: This skill should be used when the user asks to "build a Keynote deck", "create Keynote slides", "make a .key presentation", "update my Keynote deck", "Keynoteにして", "Keynoteのスライドを作って", "slides.mdからKeynoteを作って", or wants a Keynote deck generated from a Marp-like slides.md file (including tables, code blocks, and speaker notes), without manually tuning font sizes or text-box positions. Requires macOS with Keynote.app and the bundled Keynote MCP server (md-to-keynote-mcp).
+description: This skill should be used when the user asks to "build a Keynote deck", "create Keynote slides", "make a .key presentation", "update my Keynote deck", "Keynoteにして", "Keynoteのスライドを作って", "slides.mdからKeynoteを作って", or wants a Keynote deck generated from a Marp-like slides.md file (including tables, code blocks, D2 diagrams, and speaker notes), without manually tuning font sizes or text-box positions. Requires macOS with Keynote.app and the bundled Keynote MCP server (md-to-keynote-mcp).
 metadata:
   version: "2"
 ---
@@ -39,6 +39,9 @@ Don't read or interpret slides.md yourself. The result gives the theme, the
 resolved `output` path and `output_exists`, `generate_slides`, and every
 slide's role, text, images, table, code, and notes.
 
+- ```` ```d2 ```` blocks are already rendered: the diagram's SVG is in
+  `images`. A warning that d2 is missing or failed means it was kept as code
+  — pass the reason on (missing → `brew install d2`; error → fix the D2).
 - No slides.md: point the user to the template `slides.md` in this skill's
   folder (syntax: `slides-guide.md`), or ask for the theme and topic.
 - `theme` blank: ask which Keynote theme to use.
@@ -83,7 +86,8 @@ warnings (layout substitutions, hidden placeholders turned on, failures).
    slides added/reordered in Keynote, agree on the mapping first.
 3. `build_slides(mode="update", source=…, slides=[…], keep=["4.body", "7"])`
    — it changes only text and adds missing images and new slides; layouts
-   and items the user moved stay put. Ask before `delete_slide` for extra
+   and items the user moved stay put. A changed D2 diagram replaces the old one at
+   the same position and width. Ask before `delete_slide` for extra
    deck slides (highest number first).
 4. For kept verbatim text, mention that slides.md still has the old text
    (a rebuild would bring it back) and offer to copy it into slides.md.

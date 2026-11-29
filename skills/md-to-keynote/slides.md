@@ -88,6 +88,15 @@ def greet(name):
 ```
 
 ---
+
+# D2 code blocks become diagrams
+```d2
+slides.md -> Claude: write
+Claude -> Keynote: build
+```
+- Needs d2 (brew install d2)
+
+---
 # Slide with an Image
 ![Image description](/Users/yourname/Pictures/example.png)
 - Supporting text
