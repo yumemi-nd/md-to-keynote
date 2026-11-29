@@ -181,6 +181,39 @@ def test_fill_slide_update_keeps_fields_and_existing_images(monkeypatch, fake, t
     assert not any(c[0] in ("make_image", "fill_image_placeholder", "delete_item", "hide_placeholder") for c in fake)
 
 
+def test_fill_slide_update_replaces_changed_d2_diagram(monkeypatch, fake, tmp_path):
+    new = tmp_path / "d2-bbbbbbbbbbbb.svg"
+    new.write_bytes(b"x")
+    keep = tmp_path / "photo.png"
+    keep.write_bytes(b"x")
+    server._record["2"] = {"title": "T", "items": {}}
+    d = slide([("title", 50, 40, 900, 80, "T"), ("image", 300, 250, 500, 300, "d2-aaaaaaaaaaaa.svg"),
+               ("image", 800, 600, 100, 100, "logo.png")])
+    monkeypatch.setattr(server, "describe_slide", lambda n: d)
+    s = server.normalize_spec({"title": "T", "images": [str(new), str(keep)]}, 2)
+    server.fill_slide(2, s, "image", 1024, 768, update=True)
+    # 古い図を消し、新しい図をユーザーが動かした位置・幅で置く。ほかの画像には触らない
+    assert ("make_image", 2, str(new)) in fake
+    assert ("apply_geometry", 2, 9, 300, 250, 500, None) in fake
+    assert ("delete_item", 2, 2) in fake
+    assert ("delete_item", 2, 3) not in fake
+
+
+def test_fill_slide_puts_svg_in_placeholder_box_instead_of_filling(monkeypatch, fake, tmp_path):
+    svg = tmp_path / "d2-cccccccccccc.svg"
+    svg.write_bytes(b"x")
+    d = slide([("title", 50, 40, 900, 80, ""), ("image_placeholder", 500, 200, 400, 400, "sample.jpg")])
+    monkeypatch.setattr(server, "describe_slide", lambda n: d)
+    monkeypatch.setattr(server, "image_size", lambda n, i: (200, 100))
+    s = server.normalize_spec({"title": "T", "images": [str(svg)]}, 2)
+    server.fill_slide(2, s, "image", 1024, 768)
+    # SVG で画像枠を差し替えると Keynote が固まるので、新しく置いて枠に収め、枠は消す
+    assert not any(c[0] == "fill_image_placeholder" for c in fake)
+    assert ("make_image", 2, str(svg)) in fake
+    assert ("apply_geometry", 2, 9, 500, 300, 400, None) in fake
+    assert ("delete_item", 2, 2) in fake
+
+
 def test_lint_deck_reports_problems(osa):
     server._record = {"2": {"items": {}, "kinds": {"4": "table"}}}
     osa.queue("1024x768",

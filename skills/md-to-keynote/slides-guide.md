@@ -97,6 +97,7 @@ Settings left blank use the "If blank" behavior.
 | `![description](image path)` | Places an image on the slide. The path can be absolute or relative to `slides.md` |
 | `\| a \| b \|` table | A Keynote table (the first row becomes the header row). One table per slide |
 | ```` ``` ```` code block | Code in a monospaced font (Menlo), at the theme's text size. No syntax colors |
+| ```` ```d2 ```` code block | A [D2](https://d2lang.com/) diagram, drawn as an image (SVG) and placed like any other image. Needs `d2` on your Mac (`brew install d2`); without it, or if the D2 has an error, the source is shown as code and Claude tells you why |
 | `<!-- any text -->` | Speaker notes (any comment other than `layout:` / `mode:`). Can span several lines |
 | `<!-- layout: role -->` | Sets the slide's layout (put it at the top of the slide) |
 | `<!-- mode: verbatim -->` | Changes the mode for this slide only (put it at the top of the slide) |
@@ -123,7 +124,7 @@ If omitted, a layout is chosen automatically based on the content:
 
 - First slide with only a title (and subtitle) → `cover`
 - A table → `table`; a code block → `code`
-- Image + bullets → `body+image`; image only → `image`
+- Image (or D2 diagram) + bullets → `body+image`; image only → `image`; D2 diagram only → `title-only` (placed below the title)
 - Title only → `section`; otherwise → `body`
 
 If your theme has no layout for a role, the closest one is used and Claude tells you.

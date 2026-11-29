@@ -3,8 +3,11 @@ slides.md（Marp 風の Markdown）を、Keynote を使わずに決まった通�
 Claude が文章のルールを読んで毎回解釈していた処理（設定、スライドの区切り、指定コメント、
 保存先、レイアウトの推定）をここに集め、pytest で確かめられるようにする。
 """
+import hashlib
 import os
 import re
+import shutil
+import subprocess
 
 ROLES = ("cover", "section", "body", "body+image", "image", "title-only", "quote", "blank", "table", "code")
 SETTING_KEYS = ("mode", "theme", "output", "layout_policy", "text_rules", "assets", "color", "request")
@@ -17,6 +20,41 @@ _IMAGE = re.compile(r"^\s*!\[([^\]]*)\]\(\s*(<[^>]+>|[^)\s]+)(?:\s+\"[^\"]*\")?\
 _FENCE = re.compile(r"^\s*(```+|~~~+)\s*([^\s`]*)")
 _TABLE_SEP = re.compile(r"^\s*\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)*\|?\s*$")
 _INVALID_FILENAME = re.compile(r'[/:\\*?"<>|\x00-\x1f]')
+D2_CACHE_DIR = os.path.expanduser(os.environ.get("MD_TO_KEYNOTE_D2_CACHE", "~/Library/Caches/md-to-keynote/d2"))
+# MCP サーバーは Homebrew の PATH を持たずに起動されることがあるので、よくある場所も探す
+_D2_FALLBACKS = ("/opt/homebrew/bin/d2", "/usr/local/bin/d2", os.path.expanduser("~/.local/bin/d2"))
+
+
+def find_d2() -> str | None:
+    found = shutil.which("d2")
+    if found:
+        return found
+    return next((p for p in _D2_FALLBACKS if os.access(p, os.X_OK)), None)
+
+
+def is_d2_image(path: str) -> bool:
+    return re.fullmatch(r"d2-[0-9a-f]{12}\.svg", os.path.basename(path)) is not None
+
+
+def render_d2(source: str) -> tuple[str | None, str | None]:
+    """D2 のソースを SVG にして (パス, None) を返す。できなければ (None, 理由)。
+    ファイル名は中身のハッシュなので、同じ図は描き直さず、update でも同じ図として扱われる。"""
+    d2 = find_d2()
+    if not d2:
+        return None, "d2 is not installed (brew install d2); the diagram is shown as code"
+    digest = hashlib.sha1(source.encode("utf-8")).hexdigest()[:12]
+    out = os.path.join(D2_CACHE_DIR, f"d2-{digest}.svg")
+    if os.path.exists(out):
+        return out, None
+    os.makedirs(D2_CACHE_DIR, exist_ok=True)
+    try:
+        r = subprocess.run([d2, "--pad", "20", "-", out], input=source, capture_output=True, text=True, timeout=60)
+    except subprocess.TimeoutExpired:
+        return None, "d2 timed out; the diagram is shown as code"
+    if r.returncode != 0 or not os.path.exists(out):
+        err = next((l.strip() for l in (r.stderr or "").splitlines() if "err" in l.lower()), (r.stderr or "").strip()[:200])
+        return None, f"d2 failed ({err}); the diagram is shown as code"
+    return out, None
 
 
 def parse_settings(lines: list[str]) -> dict:
@@ -109,8 +147,15 @@ def parse_slide(lines: list[str], number: int, deck_mode: str, base_dir: str) ->
                     break
                 body.append(lines[i].expandtabs(4))
                 i += 1
-            code_blocks.append((lang, body))
             i += 1
+            # ```d2 は図にして画像として置く。描けなければふつうのコードとして残す
+            if lang.lower() == "d2":
+                path, warn = render_d2("\n".join(body) + "\n")
+                if path:
+                    slide["images"].append(path)
+                    continue
+                slide["warnings"].append(warn)
+            code_blocks.append((lang, body))
             continue
         # HTML コメント（指定 or スピーカーノート）。複数行にまたがってもよい
         if stripped.startswith("<!--"):
@@ -205,7 +250,12 @@ def infer_role(slide: dict) -> str:
     if slide["code"]:
         return "code"
     if slide["images"]:
-        return "body+image" if has_body else "image"
+        if has_body:
+            return "body+image"
+        # D2 の図だけなら、写真用の全面レイアウトではなく、表・コードと同じくタイトルの下に置く
+        if all(is_d2_image(p) for p in slide["images"]):
+            return "title-only"
+        return "image"
     if slide["number"] == 1 and not has_body:
         return "cover"
     if not has_body:

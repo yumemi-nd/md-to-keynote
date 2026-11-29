@@ -142,6 +142,7 @@ def test_role_inference():
     assert p.infer_role(base) == "section"
     assert p.infer_role(dict(base, number=1)) == "cover"
     assert p.infer_role(dict(base, images=["a.png"])) == "image"
+    assert p.infer_role(dict(base, images=["/c/d2-0123456789ab.svg"])) == "title-only"
     assert p.infer_role(dict(base, body=["x"])) == "body"
 
 
@@ -150,3 +151,38 @@ def test_unknown_mode_and_settings_warn():
     assert data["mode"] == "generate"
     assert any("unknown mode" in w for w in data["warnings"])
     assert any("foo" in w for w in data["warnings"])
+
+
+D2_DOC = "---\ntheme: X\n---\n# 図\n- 説明\n\n```d2\nA -> B: 呼ぶ\n```\n"
+
+
+def test_d2_block_becomes_image(tmp_path, monkeypatch):
+    if not p.find_d2():
+        import pytest
+        pytest.skip("d2 is not installed")
+    monkeypatch.setattr(p, "D2_CACHE_DIR", str(tmp_path))
+    s = parse(D2_DOC)["slides"][0]
+    assert s["code"] == "" and len(s["images"]) == 1
+    assert s["images"][0].startswith(str(tmp_path)) and s["images"][0].endswith(".svg")
+    assert os.path.exists(s["images"][0])
+    assert s["role"] == "body+image" and not s["warnings"]
+    # 同じ図は同じファイル（update で二重に置かれない）
+    assert parse(D2_DOC)["slides"][0]["images"] == s["images"]
+
+
+def test_d2_missing_falls_back_to_code(monkeypatch):
+    monkeypatch.setattr(p, "find_d2", lambda: None)
+    s = parse(D2_DOC)["slides"][0]
+    assert s["images"] == [] and s["code"] == "A -> B: 呼ぶ" and s["code_lang"] == "d2"
+    assert s["role"] == "code"
+    assert any("d2 is not installed" in w for w in s["warnings"])
+
+
+def test_d2_syntax_error_falls_back_to_code(tmp_path, monkeypatch):
+    if not p.find_d2():
+        import pytest
+        pytest.skip("d2 is not installed")
+    monkeypatch.setattr(p, "D2_CACHE_DIR", str(tmp_path))
+    s = parse("# 図\n```d2\nA -> {\n```\n")["slides"][0]
+    assert s["images"] == [] and s["code"] == "A -> {"
+    assert any("d2 failed" in w for w in s["warnings"])
